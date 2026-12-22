@@ -18,14 +18,13 @@ PASSWORD = "Correct-Horse-42"
 
 
 def make_user(role, branch=None, **extra):
-    extra.setdefault("two_factor_enabled", True)
     email = extra.pop("email", f"{role.split()[0].lower()}-{branch.code if branch else 'none'}@example.com".lower())
     return User.objects.create_user(email, f"{role} User", role, PASSWORD, branch=branch, **extra)
 
 
 def client_for(user):
     client = APIClient()
-    client.credentials(HTTP_AUTHORIZATION=f"Bearer {create_session(user, 'pytest', True).token}")
+    client.credentials(HTTP_AUTHORIZATION=f"Bearer {create_session(user, 'pytest').token}")
     return client
 
 

@@ -37,12 +37,6 @@ export function UserManagementView({ currentUser, branches }: UserManagementView
     }
   };
 
-  const resetTwoFactor = (target: UserProfile) => {
-    if (window.confirm(`Reset two-factor authentication for ${target.full_name}? They will be signed out.`)) {
-      void run(() => usersApi.resetTwoFactor(target.id), `${target.full_name} must set up 2FA again at next sign-in.`);
-    }
-  };
-
   return (
     <div className="space-y-6">
       <div className="flex flex-wrap items-center justify-between gap-4">
@@ -78,7 +72,6 @@ export function UserManagementView({ currentUser, branches }: UserManagementView
             { label: 'User' },
             { label: 'Role' },
             { label: 'Branch' },
-            { label: 'Two-Factor' },
             { label: 'Account Status' },
           ]}
           row={(u) => {
@@ -111,28 +104,32 @@ export function UserManagementView({ currentUser, branches }: UserManagementView
                     u.role
                   )}
                 </td>
-                <td className="py-3 px-4 text-xs text-slate-600 dark:text-slate-300">{u.branch_name || 'Unassigned'}</td>
-                <td className="py-3 px-4 text-xs">
-                  <div
-                    className={`font-medium ${
-                      u.two_factor_enabled
-                        ? 'text-emerald-700 dark:text-emerald-400'
-                        : u.two_factor_required
-                          ? 'text-amber-600'
-                          : 'text-slate-500'
-                    }`}
-                  >
-                    {u.two_factor_enabled ? 'Active' : u.two_factor_required ? 'Pending setup' : 'Optional'}
-                  </div>
-                  {u.two_factor_enabled && !isSelf && (
-                    <button
-                      type="button"
+                <td className="py-3 px-4 text-xs text-slate-600 dark:text-slate-300">
+                  {isStaff(u) && branches.length > 0 ? (
+                    <Select
+                      aria-label={`Branch of ${u.full_name}`}
+                      value={u.branch ?? ''}
                       disabled={busy}
-                      onClick={() => resetTwoFactor(u)}
-                      className="text-slate-500 underline hover:text-red-600"
+                      onChange={(e) => {
+                        const branch = branches.find((b) => b.id === Number(e.target.value));
+                        if (branch) {
+                          void run(
+                            () => usersApi.update(u.id, { branch: branch.id }),
+                            `${u.full_name} now works in ${branch.name}.`
+                          );
+                        }
+                      }}
+                      className="!w-52 !text-xs"
                     >
-                      Reset
-                    </button>
+                      {u.branch === null && <option value="">Unassigned</option>}
+                      {branches.map((b) => (
+                        <option key={b.id} value={b.id}>
+                          {b.name}
+                        </option>
+                      ))}
+                    </Select>
+                  ) : (
+                    u.branch_name || 'Unassigned'
                   )}
                 </td>
                 <td className="py-3 px-4 text-xs">

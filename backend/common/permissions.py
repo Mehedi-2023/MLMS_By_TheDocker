@@ -1,4 +1,3 @@
-from rest_framework.exceptions import PermissionDenied
 from rest_framework.permissions import BasePermission
 
 ADMIN = "Administrator"
@@ -11,37 +10,23 @@ BORROWER = "Borrower / Client"
 STAFF_ROLES = (ADMIN, LOAN_OFFICER, APPROVER, FIELD_OFFICER, CASHIER)
 
 
-def _require_two_factor_enrolment(user) -> None:
-    if user.two_factor_required and not user.two_factor_enabled:
-        raise PermissionDenied(
-            "Set up two-factor authentication before using this feature.",
-            code="two_factor_enrolment_required",
-        )
-
-
 class IsSignedIn(BasePermission):
-    """Any active account, even before 2FA enrolment. Only for account endpoints."""
+    """Any active account, borrowers included. Only for account endpoints."""
 
     def has_permission(self, request, view) -> bool:
         return bool(request.user and request.user.is_authenticated)
 
 
 class IsStaffMember(IsSignedIn):
-    """Project-wide default: signed-in staff with 2FA enrolled. Borrowers are refused."""
+    """Project-wide default: signed-in staff. Borrowers are refused."""
 
     def has_permission(self, request, view) -> bool:
-        if not super().has_permission(request, view) or request.user.role not in STAFF_ROLES:
-            return False
-        _require_two_factor_enrolment(request.user)
-        return True
+        return super().has_permission(request, view) and request.user.role in STAFF_ROLES
 
 
 class IsBorrower(IsSignedIn):
     def has_permission(self, request, view) -> bool:
-        if not super().has_permission(request, view) or request.user.role != BORROWER:
-            return False
-        _require_two_factor_enrolment(request.user)
-        return True
+        return super().has_permission(request, view) and request.user.role == BORROWER
 
 
 class HasRolePermission(IsStaffMember):

@@ -20,8 +20,6 @@ class UserSerializer(serializers.ModelSerializer):
             "branch",
             "branch_name",
             "is_active",
-            "two_factor_enabled",
-            "two_factor_required",
             "last_login",
             "created_at",
         ]
@@ -41,7 +39,9 @@ class RegisterSerializer(serializers.Serializer):
     email = serializers.EmailField()
     full_name = serializers.CharField(max_length=150)
     password = serializers.CharField(write_only=True, trim_whitespace=False)
-    branch = serializers.PrimaryKeyRelatedField(queryset=Branch.objects.all(), required=False, default=None)
+    branch = serializers.PrimaryKeyRelatedField(
+        queryset=Branch.objects.all(), required=False, allow_null=True, default=None
+    )
 
     def validate_email(self, value):
         return _unique_email(value)
@@ -57,7 +57,7 @@ class StaffCreateSerializer(serializers.ModelSerializer):
 
     class Meta:
         model = User
-        fields = ["email", "full_name", "password", "role", "branch", "two_factor_required"]
+        fields = ["email", "full_name", "password", "role", "branch"]
         extra_kwargs = {"email": {"validators": []}}
 
     def validate_email(self, value):
@@ -74,7 +74,7 @@ class StaffUpdateSerializer(serializers.ModelSerializer):
 
     class Meta:
         model = User
-        fields = ["full_name", "role", "branch", "is_active", "two_factor_required", "new_password"]
+        fields = ["full_name", "role", "branch", "is_active", "new_password"]
 
     def validate_new_password(self, value):
         validate_password(value, self.instance)
@@ -84,36 +84,18 @@ class StaffUpdateSerializer(serializers.ModelSerializer):
 class LoginSerializer(serializers.Serializer):
     email = serializers.EmailField()
     password = serializers.CharField(write_only=True, trim_whitespace=False)
-
-
-class ChallengeSerializer(serializers.Serializer):
-    challenge_token = serializers.CharField(max_length=128)
-    code = serializers.CharField(max_length=32)
-
-
-class PasswordConfirmSerializer(serializers.Serializer):
-    password = serializers.CharField(write_only=True, trim_whitespace=False)
-
-
-class CodeSerializer(serializers.Serializer):
-    code = serializers.CharField(max_length=6)
+    # Sent by the website's separate staff and customer pages, which refuse the other kind of account.
+    account_type = serializers.ChoiceField(choices=["staff", "customer"], required=False)
 
 
 class SessionTokenSerializer(serializers.Serializer):
-    requires_2fa = serializers.BooleanField()
-    challenge_token = serializers.CharField(required=False)
-    token = serializers.CharField(required=False)
-    expires_at = serializers.DateTimeField(required=False)
-    user = UserSerializer(required=False)
+    token = serializers.CharField()
+    expires_at = serializers.DateTimeField()
+    user = UserSerializer()
 
 
-class TwoFactorSetupSerializer(serializers.Serializer):
-    secret = serializers.CharField()
-    otpauth_uri = serializers.CharField()
-
-
-class BackupCodesSerializer(serializers.Serializer):
-    backup_codes = serializers.ListField(child=serializers.CharField())
+class CurrentSessionSerializer(serializers.Serializer):
+    user = UserSerializer(allow_null=True)
 
 
 class UserSessionSerializer(serializers.ModelSerializer):
@@ -125,7 +107,6 @@ class UserSessionSerializer(serializers.ModelSerializer):
             "id",
             "ip_address",
             "user_agent",
-            "two_factor_verified",
             "expires_at",
             "last_seen_at",
             "created_at",

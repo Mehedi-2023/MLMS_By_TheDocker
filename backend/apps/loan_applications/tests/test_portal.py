@@ -7,7 +7,7 @@ OVERVIEW = "/api/v1/portal/overview/"
 
 
 def borrower(email="bob@example.com"):
-    return make_user(UserRole.BORROWER, email=email, two_factor_required=False, two_factor_enabled=False)
+    return make_user(UserRole.BORROWER, email=email)
 
 
 def payload(world, **extra):

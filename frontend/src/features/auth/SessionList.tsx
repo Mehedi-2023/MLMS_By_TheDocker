@@ -46,8 +46,7 @@ export function SessionList() {
                   {session.is_current ? 'This device' : session.user_agent || 'Unknown device'}
                 </div>
                 <div className="text-slate-500 dark:text-slate-400 truncate">
-                  {session.ip_address} · last used {formatDateTime(session.last_seen_at)} ·{' '}
-                  {session.two_factor_verified ? '2FA verified' : 'Password only'}
+                  {session.ip_address} · last used {formatDateTime(session.last_seen_at)}
                 </div>
               </div>
             </div>

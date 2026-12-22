@@ -168,7 +168,7 @@ export function PortalHeader({
                       className="w-full flex items-center gap-2 px-2.5 py-2 rounded-lg hover:bg-slate-100 dark:hover:bg-slate-800 text-left font-medium"
                     >
                       <Shield className="h-3.5 w-3.5" />
-                      2FA Security &amp; Sessions
+                      Security &amp; Sessions
                     </button>
 
                     <button

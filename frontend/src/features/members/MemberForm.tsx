@@ -51,6 +51,9 @@ export function MemberForm({ user, branches, onClose, onCreated }: MemberFormPro
     <Modal title="Onboard Microfinance Member" onClose={onClose}>
       <form onSubmit={submit} className="mt-4 space-y-4">
         {error && <Notice type="err">{error}</Notice>}
+        {choices.length === 0 && (
+          <Notice type="warn">A member must belong to a branch, and none is available to you yet.</Notice>
+        )}
         <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
           <Field label="Full Name">
             <TextInput required {...bind('full_name')} />
@@ -94,7 +97,7 @@ export function MemberForm({ user, branches, onClose, onCreated }: MemberFormPro
           <Button variant="secondary" onClick={onClose}>
             Cancel
           </Button>
-          <Button type="submit" disabled={busy}>
+          <Button type="submit" disabled={busy || choices.length === 0}>
             {busy ? 'Saving...' : 'Save Member Record'}
           </Button>
         </div>

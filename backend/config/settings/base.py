@@ -131,7 +131,7 @@ REST_FRAMEWORK = {
 
 SPECTACULAR_SETTINGS = {
     "TITLE": "Meridian Microfinance Loan Management API",
-    "DESCRIPTION": "Members, loans, repayments, savings and accounting. Send the login token as a Bearer header.",
+    "DESCRIPTION": "Members, loans, repayments, savings and accounting. Send the login token as a Bearer header; the website uses a cookie.",
     "VERSION": "1.0.0",
     "SERVE_INCLUDE_SCHEMA": False,
 }

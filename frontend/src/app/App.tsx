@@ -1,98 +1,116 @@
 import { lazy, Suspense, useCallback, useEffect, useState } from 'react';
 import { Button } from '@/components/form';
 import { authApi, type SignedIn } from '@/features/auth/api';
+import { AdminLoginPage } from '@/features/auth/AdminLoginPage';
 import { AuthPortal, type AuthMode } from '@/features/auth/AuthPortal';
 import { SecurityModal } from '@/features/auth/SecurityModal';
-import { TwoFactorEnrolmentScreen } from '@/features/auth/TwoFactorEnrolmentScreen';
 import { portalApi } from '@/features/public/api';
 import { PublicPortal } from '@/features/public/PublicPortal';
-import { isStaff, needsTwoFactorEnrolment } from '@/lib/access';
-import { errorMessage, onSessionExpired, setAuthToken } from '@/lib/apiClient';
+import { isStaff } from '@/lib/access';
+import { ApiError, errorMessage, onSessionExpired, setSignedIn } from '@/lib/apiClient';
+import { usePath } from '@/lib/usePath';
 import type { Catalog, UserProfile } from '@/types';
 
 // Public visitors never download the staff screens.
 const Workspace = lazy(() => import('./Workspace'));
 
-type Surface = 'portal' | 'auth' | 'workspace';
+const ADMIN_PATH = '/admin';
+
+const isAdminPath = (path: string) => path === ADMIN_PATH || path.startsWith(`${ADMIN_PATH}/`);
 
 export default function App() {
+  const { path, navigate } = usePath();
   const [catalog, setCatalog] = useState<Catalog | null>(null);
-  const [catalogError, setCatalogError] = useState<string | null>(null);
+  const [startError, setStartError] = useState<string | null>(null);
   const [user, setUser] = useState<UserProfile | null>(null);
-  const [surface, setSurface] = useState<Surface>('portal');
-  const [authMode, setAuthMode] = useState<AuthMode>('login');
   const [authNotice, setAuthNotice] = useState<string | null>(null);
   const [showSecurity, setShowSecurity] = useState(false);
   const [darkMode, setDarkMode] = useState(false);
 
-  const loadCatalog = useCallback(async () => {
-    setCatalogError(null);
+  const start = useCallback(async () => {
+    setStartError(null);
     try {
-      setCatalog(await portalApi.catalog());
+      const [loaded, current] = await Promise.all([portalApi.catalog(), authApi.current()]);
+      setSignedIn(current.user !== null);
+      setUser(current.user);
+      setCatalog(loaded);
     } catch (err) {
-      setCatalogError(errorMessage(err));
+      setStartError(errorMessage(err));
     }
   }, []);
 
   useEffect(() => {
-    void loadCatalog();
-  }, [loadCatalog]);
+    void start();
+  }, [start]);
+
+  // If this fails, the lists already on screen stay usable.
+  const refreshCatalog = () => void portalApi.catalog().then(setCatalog, () => undefined);
 
   useEffect(() => {
     document.documentElement.classList.toggle('dark', darkMode);
   }, [darkMode]);
 
-  const openAuth = (mode: AuthMode, notice: string | null = null) => {
-    setAuthMode(mode);
-    setAuthNotice(notice);
-    setSurface('auth');
-  };
+  // Staff and customers have separate sign-in pages.
+  const signInPath = user && isStaff(user) ? ADMIN_PATH : '/login';
 
   useEffect(() => {
     onSessionExpired(() => {
       setUser(null);
       setShowSecurity(false);
-      openAuth('login', 'Your session has ended. Please sign in again.');
+      setAuthNotice('Your session has ended. Please sign in again.');
+      // Admin addresses show the admin sign-in themselves, then return to the same screen.
+      if (!isAdminPath(window.location.pathname)) navigate(signInPath);
     });
     return () => onSessionExpired(null);
-  }, []);
+  }, [navigate, signInPath]);
 
-  const handleSignedIn = ({ token, user: signedIn }: SignedIn) => {
-    setAuthToken(token);
-    setUser(signedIn);
-    setSurface(isStaff(signedIn) ? 'workspace' : 'portal');
+  const onAuthPage = path === '/login' || path === '/register';
+  const wrongPage = user !== null && (onAuthPage || (isAdminPath(path) && !isStaff(user)));
+  useEffect(() => {
+    if (wrongPage) navigate(user && isStaff(user) ? ADMIN_PATH : '/', { replace: true });
+  }, [wrongPage, user, navigate]);
+
+  const openAuth = (mode: AuthMode) => {
+    setAuthNotice(null);
+    navigate(`/${mode}`);
   };
 
-  const refreshUser = async () => {
-    try {
-      setUser(await authApi.me());
-    } catch {
-      // An expired session is handled above; otherwise keep what we have.
-    }
+  const handleSignedIn = ({ user: signedIn }: SignedIn) => {
+    setSignedIn(true);
+    setAuthNotice(null);
+    setUser(signedIn);
+    if (!isStaff(signedIn)) navigate('/', { replace: true });
+    else if (!isAdminPath(path)) navigate(ADMIN_PATH, { replace: true });
   };
 
   const handleLogout = async () => {
-    // Leave the screen first: signing out must work even when the server cannot be reached.
     const request = authApi.logout();
-    setAuthToken(null);
+    setSignedIn(false);
     setUser(null);
     setShowSecurity(false);
-    setSurface('portal');
-    await request.catch(() => undefined);
+    setAuthNotice(null);
+    navigate(signInPath === ADMIN_PATH ? ADMIN_PATH : '/');
+    try {
+      await request;
+    } catch (err) {
+      if (err instanceof ApiError && err.status === 401) return; // Already signed out.
+      setAuthNotice('The server could not be reached, so this browser may still be signed in. Sign in and out again.');
+      navigate(signInPath);
+    }
   };
 
   if (!catalog) {
     return (
       <main className="min-h-screen flex items-center justify-center bg-slate-50 dark:bg-slate-950 p-6 text-sm text-slate-600 dark:text-slate-400">
-        {catalogError ? (
+        {startError ? (
           <section className="max-w-lg rounded-xl border border-red-200 bg-white p-6 text-center shadow-sm dark:border-red-900 dark:bg-slate-900">
             <h1 className="text-base font-semibold text-slate-900 dark:text-slate-100">
               Could not connect to Meridian API
             </h1>
             <p className="mt-2 mb-4" role="alert">
-              {catalogError}
+              {startError}
             </p>
-            <Button onClick={loadCatalog}>Retry</Button>
+            <Button onClick={start}>Retry</Button>
           </section>
         ) : (
           <p role="status">Loading Meridian Microfinance Platform...</p>
@@ -103,35 +121,40 @@ export default function App() {
 
   const toggleDark = () => setDarkMode((value) => !value);
   const securityModal = user && showSecurity && (
-    <SecurityModal user={user} onClose={() => setShowSecurity(false)} onUserUpdated={refreshUser} />
+    <SecurityModal user={user} onClose={() => setShowSecurity(false)} />
   );
 
-  if (surface === 'auth' && !user) {
+  if (!user && isAdminPath(path)) {
+    return <AdminLoginPage notice={authNotice} onCancel={() => navigate('/')} onSignedIn={handleSignedIn} />;
+  }
+
+  if (!user && onAuthPage) {
     return (
       <AuthPortal
         branches={catalog.branches}
-        initialMode={authMode}
+        mode={path === '/register' ? 'register' : 'login'}
+        onModeChange={openAuth}
         notice={authNotice}
-        onCancel={() => setSurface('portal')}
+        onCancel={() => navigate('/')}
         onSignedIn={handleSignedIn}
       />
     );
   }
 
-  if (surface === 'workspace' && user && isStaff(user)) {
-    if (needsTwoFactorEnrolment(user)) {
-      return <TwoFactorEnrolmentScreen user={user} onComplete={refreshUser} onLogout={handleLogout} />;
-    }
+  if (user && isStaff(user) && isAdminPath(path)) {
     return (
       <Suspense fallback={<p className="p-8 text-sm text-slate-500">Loading workspace...</p>}>
         <Workspace
           user={user}
           branches={catalog.branches}
+          view={path.slice(ADMIN_PATH.length + 1)}
+          onNavigate={(view) => navigate(`${ADMIN_PATH}/${view}`)}
           darkMode={darkMode}
           onToggleDark={toggleDark}
-          onOpenPortal={() => setSurface('portal')}
+          onOpenPortal={() => navigate('/')}
           onOpenSecurity={() => setShowSecurity(true)}
           onLogout={handleLogout}
+          onCatalogChanged={refreshCatalog}
         />
         {securityModal}
       </Suspense>
@@ -146,7 +169,7 @@ export default function App() {
         darkMode={darkMode}
         onToggleDark={toggleDark}
         onOpenAuth={openAuth}
-        onOpenWorkspace={() => setSurface('workspace')}
+        onOpenWorkspace={() => navigate(ADMIN_PATH)}
         onOpenSecurity={() => setShowSecurity(true)}
         onLogout={handleLogout}
       />

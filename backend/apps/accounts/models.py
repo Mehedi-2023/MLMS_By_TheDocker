@@ -46,14 +46,6 @@ class User(AbstractBaseUser, PermissionsMixin):
     is_staff = models.BooleanField(default=False)
     failed_login_attempts = models.PositiveSmallIntegerField(default=0)
     locked_until = models.DateTimeField(null=True, blank=True)
-    two_factor_enabled = models.BooleanField(default=False)
-    two_factor_required = models.BooleanField(default=True)
-    totp_secret_encrypted = models.TextField(blank=True, default="")
-    # Kept apart so an unfinished setup never replaces a working authenticator.
-    pending_totp_secret_encrypted = models.TextField(blank=True, default="")
-    # Last accepted time step: a code cannot be used twice.
-    last_totp_step = models.PositiveBigIntegerField(default=0)
-    backup_code_hashes = models.JSONField(default=list, blank=True)
     created_at = models.DateTimeField(auto_now_add=True)
 
     objects = UserManager()
@@ -68,17 +60,7 @@ class UserSession(models.Model):
     token_hash = models.CharField(max_length=64, unique=True)
     ip_address = models.GenericIPAddressField()
     user_agent = models.CharField(max_length=180, blank=True, default="")
-    two_factor_verified = models.BooleanField(default=False)
     expires_at = models.DateTimeField()
     last_seen_at = models.DateTimeField()
     revoked_at = models.DateTimeField(null=True, blank=True)
-    created_at = models.DateTimeField(auto_now_add=True)
-
-
-class TwoFactorChallenge(models.Model):
-    user = models.ForeignKey(User, on_delete=models.CASCADE, related_name="+")
-    token_hash = models.CharField(max_length=64, unique=True)
-    failed_attempts = models.PositiveSmallIntegerField(default=0)
-    expires_at = models.DateTimeField()
-    used_at = models.DateTimeField(null=True, blank=True)
     created_at = models.DateTimeField(auto_now_add=True)

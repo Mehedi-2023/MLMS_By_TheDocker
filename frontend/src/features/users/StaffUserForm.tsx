@@ -20,6 +20,8 @@ export function StaffUserForm({ branches, onClose, onCreated }: StaffUserFormPro
   const [branch, setBranch] = useState<number | null>(branches[0]?.id ?? null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  // Without a branch, everyone except an Administrator would see no records at all.
+  const needsBranch = role !== 'Administrator' && branch === null;
 
   const submit = async (event: FormEvent) => {
     event.preventDefault();
@@ -37,6 +39,7 @@ export function StaffUserForm({ branches, onClose, onCreated }: StaffUserFormPro
     <Modal title="Create Staff Account" width="md" onClose={onClose}>
       <form onSubmit={submit} className="mt-4 space-y-3.5">
         {error && <Notice type="err">{error}</Notice>}
+        {needsBranch && <Notice type="warn">No branches exist yet. Add one under Branches before creating {role} accounts.</Notice>}
         <Field label="Full Name">
           <TextInput required value={fullName} onChange={(e) => setFullName(e.target.value)} />
         </Field>
@@ -75,7 +78,7 @@ export function StaffUserForm({ branches, onClose, onCreated }: StaffUserFormPro
           <Button variant="secondary" onClick={onClose}>
             Cancel
           </Button>
-          <Button type="submit" disabled={busy}>
+          <Button type="submit" disabled={busy || needsBranch}>
             Create User
           </Button>
         </div>

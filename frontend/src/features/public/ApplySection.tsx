@@ -128,6 +128,15 @@ function BorrowerArea({ user, ...props }: ApplySectionProps & { user: UserProfil
   // The form depends on whether a member record exists, so wait for the answer.
   if (!overview) return <p className="text-xs text-slate-500">Loading your account...</p>;
 
+  if (!props.catalog.products.length || !props.catalog.branches.length) {
+    return (
+      <>
+        <Notice type="warn">Your account is ready. Online applications are not open yet; please check back soon.</Notice>
+        <BorrowerStatus overview={overview} />
+      </>
+    );
+  }
+
   return (
     <>
       <BorrowerApplicationForm

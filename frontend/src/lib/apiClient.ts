@@ -22,15 +22,16 @@ export class ApiError extends Error {
   }
 }
 
-// Memory only: a token in localStorage could be read by any injected script.
-let bearerToken: string | null = null;
+// The sign-in token itself is in an HttpOnly cookie, where an injected script cannot read it.
+// This only counts sign-ins, so a late answer from an earlier session cannot end the current one.
+let session = { active: false };
 let handleSessionExpired: (() => void) | null = null;
 
-export function setAuthToken(token: string | null): void {
-  bearerToken = token;
+export function setSignedIn(active: boolean): void {
+  session = { active };
 }
 
-/** Called once when the server no longer accepts the current token. */
+/** Called once when the server no longer accepts the current session. */
 export function onSessionExpired(handler: (() => void) | null): void {
   handleSessionExpired = handler;
 }
@@ -46,8 +47,9 @@ export function withQuery(path: string, params: QueryParams = {}): string {
 
 async function send(path: string, init: RequestInit): Promise<Response> {
   const headers = new Headers(init.headers);
-  const sentToken = bearerToken;
-  if (sentToken) headers.set('Authorization', `Bearer ${sentToken}`);
+  const sentIn = session;
+  // Proves to the API that the request comes from this website and not from another one.
+  headers.set('X-Requested-With', 'MeridianWeb');
   if (init.body) headers.set('Content-Type', 'application/json');
 
   const url = path.startsWith('/api/') ? path : `${API_PREFIX}${path}`;
@@ -59,8 +61,8 @@ async function send(path: string, init: RequestInit): Promise<Response> {
   }
   if (response.ok || response.status === 304) return response;
 
-  if (response.status === 401 && sentToken && sentToken === bearerToken) {
-    bearerToken = null;
+  if (response.status === 401 && sentIn.active && sentIn === session) {
+    setSignedIn(false);
     handleSessionExpired?.();
   }
   throw await toApiError(response);

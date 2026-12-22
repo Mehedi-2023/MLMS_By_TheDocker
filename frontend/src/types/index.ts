@@ -34,8 +34,6 @@ export interface UserProfile {
   branch: number | null;
   branch_name: string | null;
   is_active: boolean;
-  two_factor_enabled: boolean;
-  two_factor_required: boolean;
   last_login: string | null;
   created_at: string;
 }
@@ -238,6 +236,7 @@ export type ActiveView =
   | 'statements'
   | 'reports'
   | 'alerts'
+  | 'branches'
+  | 'loan-products'
   | 'users'
-  | 'audit-logs'
-  | 'api-docs';
+  | 'audit-logs';

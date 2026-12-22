@@ -27,7 +27,3 @@ export function can(user: UserProfile, permission: keyof typeof PERMISSIONS): bo
 export function isStaff(user: UserProfile): boolean {
   return user.role !== 'Borrower / Client';
 }
-
-export function needsTwoFactorEnrolment(user: UserProfile): boolean {
-  return user.two_factor_required && !user.two_factor_enabled;
-}

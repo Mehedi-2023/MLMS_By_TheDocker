@@ -2,8 +2,9 @@ from decimal import Decimal
 
 import pytest
 
+from apps.accounts.models import UserRole
 from apps.audit_logs.models import AuditLog
-from conftest import client_for, make_active_loan, make_ready_loan
+from conftest import client_for, make_active_loan, make_ready_loan, make_user
 
 
 def test_members_are_masked_and_pii_access_is_audited(world):
@@ -81,3 +82,21 @@ def test_member_creation_and_branch_cash_is_read_only(world):
     client_for(world.admin).patch(f"/api/v1/organization/{world.main.pk}/", {"cash_drawer_balance": "1"})
     world.main.refresh_from_db()
     assert world.main.cash_drawer_balance == Decimal("200000")
+
+
+def test_admin_sets_up_branches_and_products_from_nothing(db):
+    admin = client_for(make_user(UserRole.ADMINISTRATOR))
+    branch = {"code": "BR-1", "name": "First", "region": "R", "address": "A"}
+    product = {
+        "code": "LP-1", "name": "Basic", "interest_rate_pct": "12", "term_weeks": "50", "min_amount": "1000",
+        "max_amount": "5000", "processing_fee_pct": "1.5", "grace_days": "3",
+    }
+    created = admin.post("/api/v1/organization/", branch, format="json")
+    assert created.status_code == 201 and created.data["cash_drawer_balance"] == "0.00"
+    assert admin.post("/api/v1/organization/", branch, format="json").status_code == 400
+    assert admin.post("/api/v1/loan-products/", {**product, "max_amount": "10"}, format="json").status_code == 400
+    product_id = admin.post("/api/v1/loan-products/", product, format="json").data["id"]
+    catalog = admin.get("/api/v1/portal/catalog/").data
+    assert [b["code"] for b in catalog["branches"]] == ["BR-1"] and len(catalog["products"]) == 1
+    admin.patch(f"/api/v1/loan-products/{product_id}/", {"is_active": False}, format="json")
+    assert admin.get("/api/v1/portal/catalog/").data["products"] == []

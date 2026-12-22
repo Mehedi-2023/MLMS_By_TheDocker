@@ -1,10 +1,11 @@
 import {
   BarChart3,
-  BookOpen,
+  Building2,
   ClipboardCheck,
   FileText,
   Landmark,
   Mail,
+  Package,
   Shield,
   UserCog,
   Users,
@@ -84,6 +85,18 @@ export const NAV_ITEMS: NavItem[] = [
     roles: ['Administrator', 'Loan Officer', 'Field Officer'],
   },
   {
+    id: 'branches',
+    label: 'Branches',
+    icon: Building2,
+    roles: ['Administrator'],
+  },
+  {
+    id: 'loan-products',
+    label: 'Loan Products',
+    icon: Package,
+    roles: ['Administrator'],
+  },
+  {
     id: 'users',
     label: 'User Management',
     icon: UserCog,
@@ -94,17 +107,5 @@ export const NAV_ITEMS: NavItem[] = [
     label: 'Audit Logs',
     icon: Shield,
     roles: ['Administrator', 'Approving Officer'],
-  },
-  {
-    id: 'api-docs',
-    label: 'API Docs',
-    icon: BookOpen,
-    roles: [
-      'Administrator',
-      'Loan Officer',
-      'Approving Officer',
-      'Field Officer',
-      'Cashier / Collection Staff',
-    ],
   },
 ];

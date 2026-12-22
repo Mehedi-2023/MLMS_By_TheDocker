@@ -55,7 +55,7 @@ Tests: `python -m pytest` from `backend/`. They use a separate `test_meridian_ml
 ### How the API works
 
 - Sign in at `/api/v1/auth/login/` and send the token as `Authorization: Bearer <token>`. Sessions last 12 hours and can be revoked.
-- Staff must set up two-factor authentication before they can use anything but their own account. Public registration creates borrowers only; an Administrator creates staff.
+- Everyone signs in with email and password; five wrong passwords lock the account for 10 minutes. Public registration creates borrowers only; an Administrator creates staff.
 - Staff see only their own branch. Administrators see every branch.
 - Errors look like `{"error": "...", "code": "..."}`.
 - Money changes only through each app's `services.py`, which posts balanced ledger entries and an audit record in the same transaction. Receipts and savings transactions cannot be edited.
@@ -77,7 +77,8 @@ npm run dev      # http://localhost:5173
 ```
 
 The dev server forwards `/api` to `http://127.0.0.1:8000`; set `VITE_API_PROXY_TARGET` to use another address.
-`npm run build` type-checks and builds into `frontend/dist/`. In production, serve the app and `/api` from the same domain.
+`npm run build` type-checks and builds into `frontend/dist/`. In production, serve the app and `/api` from the same domain over HTTPS,
+and return `index.html` for every other path so that addresses such as `/admin/branches` open directly.
 
 | Folder in `frontend/src/` | Contents |
 |---|---|
@@ -90,7 +91,8 @@ The dev server forwards `/api` to `http://127.0.0.1:8000`; set `VITE_API_PROXY_T
 ### First sign-in
 
 1. Create the first Administrator with `python manage.py createsuperuser`.
-2. Sign in on the website. Staff must set up an authenticator app before the workspace opens.
-3. Create the other staff accounts under **User Management**. The public **Register** form creates borrowers only.
+2. Open `/admin` and sign in with that email and password. The admin page has no registration.
+3. Create the other staff accounts under **User Management**. Customers use `/login` and `/register` on the website.
 
-Sign-in is kept in memory, so reloading the page signs you out.
+The admin panel is at `/admin`, and each screen has its own address, such as `/admin/branches`.
+Sign-in uses an HttpOnly cookie: it survives a reload, and ends when the browser closes or after 12 hours.

@@ -3,8 +3,9 @@ import { Globe, LogOut, Menu, Moon, Shield, Sun, X } from 'lucide-react';
 import { FinancialStatementsView } from '@/features/accounting/FinancialStatementsView';
 import { AnalyticsDashboard } from '@/features/analytics/AnalyticsDashboard';
 import { usePortfolioAnalytics } from '@/features/analytics/usePortfolioAnalytics';
-import { ApiDocsView } from '@/features/api-docs/ApiDocsView';
 import { AuditLogsView } from '@/features/audit-logs/AuditLogsView';
+import { BranchesView } from '@/features/branches/BranchesView';
+import { LoanProductsView } from '@/features/loan-products/LoanProductsView';
 import { LoanWorkflowView } from '@/features/loans/LoanWorkflowView';
 import { MembersKycView } from '@/features/members/MembersKycView';
 import { EmailAlertsView } from '@/features/notifications/EmailAlertsView';
@@ -17,11 +18,15 @@ import { NAV_ITEMS, type NavItem } from './navigation';
 interface WorkspaceProps {
   user: UserProfile;
   branches: Branch[];
+  /** Screen named in the address; empty or not allowed opens the first screen of the role. */
+  view: string;
+  onNavigate: (view: ActiveView) => void;
   darkMode: boolean;
   onToggleDark: () => void;
   onOpenPortal: () => void;
   onOpenSecurity: () => void;
   onLogout: () => void;
+  onCatalogChanged: () => void;
 }
 
 const HEADER_BUTTON =
@@ -30,23 +35,24 @@ const HEADER_BUTTON =
 export default function Workspace({
   user,
   branches,
+  view,
+  onNavigate,
   darkMode,
   onToggleDark,
   onOpenPortal,
   onOpenSecurity,
   onLogout,
+  onCatalogChanged,
 }: WorkspaceProps) {
-  const [activeView, setActiveView] = useState<ActiveView>(
-    user.role === 'Field Officer' ? 'field-collection' : 'dashboard'
-  );
   const [menuOpen, setMenuOpen] = useState(false);
   const analytics = usePortfolioAnalytics(true);
   const refreshAnalytics = () => void analytics.refresh();
 
   const allowed = NAV_ITEMS.filter((item) => item.roles.includes(user.role));
-  const current = allowed.find((item) => item.id === activeView) ?? allowed[0];
-  const open = (view: ActiveView) => {
-    setActiveView(view);
+  const home: ActiveView = user.role === 'Field Officer' ? 'field-collection' : 'dashboard';
+  const current = allowed.find((item) => item.id === view) ?? allowed.find((item) => item.id === home) ?? allowed[0];
+  const open = (next: ActiveView) => {
+    onNavigate(next);
     setMenuOpen(false);
   };
 
@@ -66,12 +72,21 @@ export default function Workspace({
         return <ReportsComplianceView />;
       case 'alerts':
         return <EmailAlertsView user={user} />;
+      case 'branches':
+        return (
+          <BranchesView
+            onChanged={() => {
+              onCatalogChanged();
+              refreshAnalytics();
+            }}
+          />
+        );
+      case 'loan-products':
+        return <LoanProductsView onChanged={onCatalogChanged} />;
       case 'users':
         return <UserManagementView currentUser={user} branches={branches} />;
       case 'audit-logs':
         return <AuditLogsView user={user} />;
-      case 'api-docs':
-        return <ApiDocsView />;
     }
   };
 

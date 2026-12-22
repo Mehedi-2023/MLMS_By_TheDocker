@@ -3,14 +3,15 @@ import { ArrowRight } from 'lucide-react';
 import { Button, Field, TextInput } from '@/components/form';
 import { Notice } from '@/components/Notice';
 import { errorMessage } from '@/lib/apiClient';
-import { authApi, type SignedIn } from './api';
+import { authApi, type AccountType, type SignedIn } from './api';
 
 interface LoginFormProps {
+  /** The API refuses the other kind of account on this form. */
+  accountType: AccountType;
   onSignedIn: (session: SignedIn) => void;
-  onChallenge: (challenge: { token: string; email: string }) => void;
 }
 
-export function LoginForm({ onSignedIn, onChallenge }: LoginFormProps) {
+export function LoginForm({ accountType, onSignedIn }: LoginFormProps) {
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   const [busy, setBusy] = useState(false);
@@ -21,9 +22,7 @@ export function LoginForm({ onSignedIn, onChallenge }: LoginFormProps) {
     setBusy(true);
     setError(null);
     try {
-      const result = await authApi.login(email, password);
-      if (result.requires_2fa) onChallenge({ token: result.challenge_token, email });
-      else onSignedIn(result);
+      onSignedIn(await authApi.login(email, password, accountType));
     } catch (err) {
       setError(errorMessage(err));
     } finally {

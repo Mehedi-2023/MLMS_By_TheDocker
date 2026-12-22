@@ -1,7 +1,7 @@
 from django.utils import timezone
 from drf_spectacular.utils import extend_schema
 from rest_framework import mixins, permissions, status, viewsets
-from rest_framework.decorators import action
+from rest_framework.exceptions import AuthenticationFailed
 from rest_framework.response import Response
 from rest_framework.views import APIView
 
@@ -9,18 +9,16 @@ from apps.audit_logs.services import record_audit
 from common.permissions import ADMIN, HasRolePermission, IsSignedIn
 
 from . import services
+from .authentication import SessionTokenAuthentication
+from .cookies import clear_session_cookie, set_session_cookie
 from .models import User, UserSession
 from .serializers import (
-    BackupCodesSerializer,
-    ChallengeSerializer,
-    CodeSerializer,
+    CurrentSessionSerializer,
     LoginSerializer,
-    PasswordConfirmSerializer,
     RegisterSerializer,
     SessionTokenSerializer,
     StaffCreateSerializer,
     StaffUpdateSerializer,
-    TwoFactorSetupSerializer,
     UserSerializer,
     UserSessionSerializer,
 )
@@ -32,13 +30,15 @@ def _validated(serializer_class, request) -> dict:
     return serializer.validated_data
 
 
-def _session_payload(issued: services.IssuedSession) -> dict:
-    return {
-        "requires_2fa": False,
+def _signed_in(request, issued: services.IssuedSession, status_code: int = status.HTTP_200_OK) -> Response:
+    payload = {
         "token": issued.token,
         "expires_at": issued.session.expires_at,
         "user": UserSerializer(issued.session.user).data,
     }
+    response = Response(payload, status=status_code)
+    set_session_cookie(request, response, issued.token)
+    return response
 
 
 class PublicAuthView(APIView):
@@ -55,29 +55,36 @@ class RegisterView(PublicAuthView):
     def post(self, request):
         data = _validated(RegisterSerializer, request)
         issued = services.register_borrower(**data, user_agent=request.headers.get("User-Agent", ""))
-        return Response(_session_payload(issued), status=status.HTTP_201_CREATED)
+        return _signed_in(request, issued, status.HTTP_201_CREATED)
 
 
 class LoginView(PublicAuthView):
     @extend_schema(request=LoginSerializer, responses=SessionTokenSerializer)
     def post(self, request):
         data = _validated(LoginSerializer, request)
-        issued, challenge = services.sign_in(**data, user_agent=request.headers.get("User-Agent", ""))
-        if issued is None:
-            return Response({"requires_2fa": True, "challenge_token": challenge})
-        return Response(_session_payload(issued))
+        issued = services.sign_in(**data, user_agent=request.headers.get("User-Agent", ""))
+        return _signed_in(request, issued)
 
 
-class TwoFactorChallengeView(PublicAuthView):
-    @extend_schema(request=ChallengeSerializer, responses=SessionTokenSerializer)
-    def post(self, request):
-        data = _validated(ChallengeSerializer, request)
-        issued = services.complete_challenge(**data, user_agent=request.headers.get("User-Agent", ""))
-        return Response(_session_payload(issued))
+class CurrentSessionView(APIView):
+    """Who is signed in, asked when the website opens. Visitors get `user: null` instead of an error."""
+
+    authentication_classes = []
+    permission_classes = [permissions.AllowAny]
+
+    @extend_schema(responses=CurrentSessionSerializer)
+    def get(self, request):
+        try:
+            resumed = SessionTokenAuthentication().authenticate(request)
+        except AuthenticationFailed:
+            response = Response({"user": None})
+            clear_session_cookie(response)
+            return response
+        return Response({"user": UserSerializer(resumed[0]).data if resumed else None})
 
 
 class AccountView(APIView):
-    """Reachable before 2FA enrolment, otherwise nobody could enrol."""
+    """Open to every signed-in account, borrowers included."""
 
     permission_classes = [IsSignedIn]
 
@@ -95,37 +102,9 @@ class LogoutView(AccountView):
         record_audit(
             actor=request.user, action="AUTH_LOGOUT", entity_type="session", entity_id=request.auth.pk
         )
-        return Response(status=status.HTTP_204_NO_CONTENT)
-
-
-class TwoFactorSetupView(AccountView):
-    throttle_scope = "auth"
-
-    @extend_schema(request=PasswordConfirmSerializer, responses=TwoFactorSetupSerializer)
-    def post(self, request):
-        data = _validated(PasswordConfirmSerializer, request)
-        secret, uri = services.begin_two_factor_setup(request.user, data["password"])
-        return Response({"secret": secret, "otpauth_uri": uri})
-
-
-class TwoFactorVerifyView(AccountView):
-    throttle_scope = "auth"
-
-    @extend_schema(request=CodeSerializer, responses=BackupCodesSerializer)
-    def post(self, request):
-        data = _validated(CodeSerializer, request)
-        codes = services.confirm_two_factor_setup(request.user, request.auth, data["code"])
-        return Response({"backup_codes": codes})
-
-
-class TwoFactorDisableView(AccountView):
-    throttle_scope = "auth"
-
-    @extend_schema(request=PasswordConfirmSerializer, responses={204: None})
-    def post(self, request):
-        data = _validated(PasswordConfirmSerializer, request)
-        services.disable_two_factor(request.user, data["password"])
-        return Response(status=status.HTTP_204_NO_CONTENT)
+        response = Response(status=status.HTTP_204_NO_CONTENT)
+        clear_session_cookie(response)
+        return response
 
 
 class SessionViewSet(mixins.ListModelMixin, mixins.DestroyModelMixin, viewsets.GenericViewSet):
@@ -174,9 +153,3 @@ class UserManagementViewSet(
         serializer.is_valid(raise_exception=True)
         user = services.update_staff_user(target=target, actor=request.user, **serializer.validated_data)
         return Response(UserSerializer(user).data)
-
-    @extend_schema(request=None, responses={204: None})
-    @action(detail=True, methods=["post"], url_path="reset-2fa")
-    def reset_two_factor(self, request, pk=None):
-        services.reset_two_factor(self.get_object(), request.user)
-        return Response(status=status.HTTP_204_NO_CONTENT)

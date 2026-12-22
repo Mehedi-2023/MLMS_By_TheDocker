@@ -48,21 +48,22 @@ export function RegisterForm({ branches, onSignedIn }: { branches: Branch[]; onS
             onChange={(e) => setPassword(e.target.value)}
           />
         </Field>
-        <Field label="Nearest Branch">
-          <Select value={branch ?? ''} onChange={(e) => setBranch(Number(e.target.value))}>
-            {branches.map((b) => (
-              <option key={b.id} value={b.id}>
-                {b.name}
-              </option>
-            ))}
-          </Select>
-        </Field>
+        {branches.length > 0 && (
+          <Field label="Nearest Branch">
+            <Select value={branch ?? ''} onChange={(e) => setBranch(Number(e.target.value))}>
+              {branches.map((b) => (
+                <option key={b.id} value={b.id}>
+                  {b.name}
+                </option>
+              ))}
+            </Select>
+          </Field>
+        )}
       </div>
       <Button type="submit" disabled={busy} size="lg" className="w-full">
         <UserPlus className="h-4 w-4" />
-        {busy ? 'Creating account...' : 'Create Borrower Account'}
+        {busy ? 'Creating account...' : 'Create Account'}
       </Button>
-      <p className="text-xs text-slate-500">Staff member? Ask your Administrator to create your account.</p>
     </form>
   );
 }

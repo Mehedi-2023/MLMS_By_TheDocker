@@ -36,7 +36,7 @@ export function AboutSection() {
               Cryptographic Privacy &amp; Compliance
             </div>
             <p className="mt-2 text-xs text-slate-600 dark:text-slate-400 leading-relaxed">
-              Borrower KYC records are stored encrypted. Staff sign in with two-factor verification, and hash-chained audit logs support statutory review.
+              Borrower KYC records are stored encrypted. Hash-chained audit logs support statutory review.
             </p>
           </div>
         </div>

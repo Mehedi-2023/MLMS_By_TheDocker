@@ -64,7 +64,7 @@ export function HeroSection({ catalog }: { catalog: Catalog }) {
                 Encrypted
               </div>
               <div className="text-slate-500 dark:text-slate-400 mt-0.5">
-                KYC records &amp; 2FA
+                Member KYC records
               </div>
             </div>
           </div>
