@@ -1,94 +1,108 @@
-let inMemoryBearerToken: string | null = null;
+const API_PREFIX = '/api/v1';
+
+export type QueryParams = Record<string, string | number | boolean | null | undefined>;
+
+export interface Page<T> {
+  count: number;
+  next: string | null;
+  previous: string | null;
+  results: T[];
+}
+
+/** Any failed request. `code` is the API's stable error code; `status` is 0 when the server is unreachable. */
+export class ApiError extends Error {
+  constructor(
+    message: string,
+    readonly status: number,
+    readonly code: string,
+    readonly fields: Record<string, unknown> = {}
+  ) {
+    super(message);
+    this.name = 'ApiError';
+  }
+}
+
+// Memory only: a token in localStorage could be read by any injected script.
+let bearerToken: string | null = null;
+let handleSessionExpired: (() => void) | null = null;
 
 export function setAuthToken(token: string | null): void {
-  inMemoryBearerToken = token;
+  bearerToken = token;
 }
 
-export function getAuthToken(): string | null {
-  return inMemoryBearerToken;
+/** Called once when the server no longer accepts the current token. */
+export function onSessionExpired(handler: (() => void) | null): void {
+  handleSessionExpired = handler;
 }
 
-export async function apiRequest<T>(path: string, options: RequestInit = {}): Promise<T> {
-  const headers = new Headers(options.headers || {});
-  if (!headers.has('Content-Type') && options.body) {
-    headers.set('Content-Type', 'application/json');
+export function withQuery(path: string, params: QueryParams = {}): string {
+  const query = new URLSearchParams();
+  for (const [name, value] of Object.entries(params)) {
+    if (value !== undefined && value !== null && value !== '') query.set(name, String(value));
   }
-  if (inMemoryBearerToken) {
-    headers.set('Authorization', `Bearer ${inMemoryBearerToken}`);
-  }
+  const text = query.toString();
+  return text ? `${path}?${text}` : path;
+}
 
-  const response = await fetch(`/api/v1${path}`, {
-    ...options,
+async function send(path: string, init: RequestInit): Promise<Response> {
+  const headers = new Headers(init.headers);
+  const sentToken = bearerToken;
+  if (sentToken) headers.set('Authorization', `Bearer ${sentToken}`);
+  if (init.body) headers.set('Content-Type', 'application/json');
+
+  const url = path.startsWith('/api/') ? path : `${API_PREFIX}${path}`;
+  let response: Response;
+  try {
+    response = await fetch(url, { ...init, headers });
+  } catch {
+    throw new ApiError('Cannot reach the server. Check your connection and try again.', 0, 'network_error');
+  }
+  if (response.ok || response.status === 304) return response;
+
+  if (response.status === 401 && sentToken && sentToken === bearerToken) {
+    bearerToken = null;
+    handleSessionExpired?.();
+  }
+  throw await toApiError(response);
+}
+
+async function toApiError(response: Response): Promise<ApiError> {
+  const body = await response.json().catch(() => ({}));
+  const message = String(body.error || `The server could not complete the request (${response.status}).`)
+    // "requested_amount: ..." reads better as "Requested amount: ..."
+    .replace(/^([a-z][a-z0-9_]*): /, (_match, name: string) => {
+      const label = name.replace(/_/g, ' ');
+      return `${label.charAt(0).toUpperCase()}${label.slice(1)}: `;
+    });
+  return new ApiError(message, response.status, body.code || 'error', body.fields);
+}
+
+async function request<T>(method: string, path: string, body?: unknown, headers?: HeadersInit): Promise<T> {
+  const response = await send(path, {
+    method,
     headers,
+    body: body === undefined ? undefined : JSON.stringify(body),
   });
-
-  const data = await response.json().catch(() => ({}));
-  if (!response.ok) {
-    throw new Error(data.error || `Request failed (${response.status})`);
-  }
-  return data as T;
+  return (response.status === 204 ? undefined : await response.json()) as T;
 }
 
-export function subscribeAnalyticsStream(
-  onEvent: (eventType: string, data: Record<string, unknown>) => void,
-  onStatusChange?: (connected: boolean) => void
-): () => void {
-  const controller = new AbortController();
-  let stopped = false;
+export const api = {
+  get: <T>(path: string, params?: QueryParams) => request<T>('GET', withQuery(path, params)),
+  post: <T>(path: string, body?: unknown, headers?: HeadersInit) => request<T>('POST', path, body, headers),
+  patch: <T>(path: string, body: unknown) => request<T>('PATCH', path, body),
+  delete: (path: string) => request<void>('DELETE', path),
+};
 
-  async function connect() {
-    if (!inMemoryBearerToken || stopped) return;
-    try {
-      const response = await fetch('/api/v1/analytics/stream', {
-        headers: {
-          Authorization: `Bearer ${inMemoryBearerToken}`,
-        },
-        signal: controller.signal,
-      });
+/** Conditional GET: `data` is null when nothing changed since `etag`. */
+export async function getIfChanged<T>(
+  path: string,
+  etag: string | null
+): Promise<{ data: T | null; etag: string | null }> {
+  const response = await send(path, { headers: etag ? { 'If-None-Match': etag } : undefined });
+  if (response.status === 304) return { data: null, etag };
+  return { data: (await response.json()) as T, etag: response.headers.get('ETag') };
+}
 
-      if (!response.ok || !response.body) {
-        onStatusChange?.(false);
-        return;
-      }
-
-      onStatusChange?.(true);
-      const reader = response.body.getReader();
-      const decoder = new TextDecoder();
-      let buffer = '';
-
-      while (!stopped) {
-        const { done, value } = await reader.read();
-        if (done) break;
-        buffer += decoder.decode(value, { stream: true });
-
-        const blocks = buffer.split('\n\n');
-        buffer = blocks.pop() || '';
-        for (const block of blocks) {
-          if (!block.trim() || block.startsWith(':')) continue;
-          let eventType = 'message';
-          let dataLine = '';
-          for (const line of block.split('\n')) {
-            if (line.startsWith('event:')) eventType = line.slice(6).trim();
-            if (line.startsWith('data:')) dataLine += line.slice(5).trim();
-          }
-          if (dataLine) {
-            try {
-              onEvent(eventType, JSON.parse(dataLine));
-            } catch {
-              // ignore malformed frame
-            }
-          }
-        }
-      }
-    } catch {
-      onStatusChange?.(false);
-    }
-  }
-
-  connect();
-
-  return () => {
-    stopped = true;
-    controller.abort();
-  };
+export function errorMessage(error: unknown): string {
+  return error instanceof Error ? error.message : 'Something went wrong. Please try again.';
 }

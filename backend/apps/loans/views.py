@@ -37,7 +37,12 @@ class LoanViewSet(BranchScopedMixin, viewsets.ReadOnlyModelViewSet):
         "schedule": STAFF_ROLES,
         "disburse": (ADMIN, CASHIER),
     }
-    filterset_fields = ["status", "branch", "member", "field_officer"]
+    filterset_fields = {
+        "status": ["exact", "in"],
+        "branch": ["exact"],
+        "member": ["exact"],
+        "field_officer": ["exact"],
+    }
     search_fields = ["loan_number", "member__full_name", "member__member_code"]
 
     @extend_schema(responses=LoanScheduleSerializer(many=True))

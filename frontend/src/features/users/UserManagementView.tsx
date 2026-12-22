@@ -1,64 +1,45 @@
-import React, { useEffect, useState } from 'react';
-import { UserPlus, X } from 'lucide-react';
-import { apiRequest } from '@/lib/apiClient';
-import { ALL_ROLES, type Branch, type UserProfile, type UserRole } from '@/types';
+import { useState } from 'react';
+import { UserPlus } from 'lucide-react';
+import { Button, Select, TextInput } from '@/components/form';
+import { Notice, type Feedback } from '@/components/Notice';
+import { DataTable, Panel } from '@/components/table';
+import { isStaff } from '@/lib/access';
+import { errorMessage } from '@/lib/apiClient';
+import { useDebounced } from '@/lib/useDebounced';
+import { usePagedList } from '@/lib/usePagedList';
+import { STAFF_ROLES, type Branch, type StaffRole, type UserProfile } from '@/types';
+import { usersApi } from './api';
+import { StaffUserForm } from './StaffUserForm';
 
-export const UserManagementView: React.FC<{
+interface UserManagementViewProps {
   currentUser: UserProfile;
   branches: Branch[];
-}> = ({ currentUser, branches }) => {
-  const [users, setUsers] = useState<UserProfile[]>([]);
+}
+
+export function UserManagementView({ currentUser, branches }: UserManagementViewProps) {
+  const [search, setSearch] = useState('');
+  const users = usePagedList<UserProfile>('/auth/users/', { search: useDebounced(search) });
   const [showCreate, setShowCreate] = useState(false);
-  const [fullName, setFullName] = useState('');
-  const [email, setEmail] = useState('');
-  const [password, setPassword] = useState('');
-  const [role, setRole] = useState<UserRole>('Loan Officer');
-  const [branchId, setBranchId] = useState<number>(branches[0]?.id || 1);
-  const [feedback, setFeedback] = useState<string | null>(null);
-  const [error, setError] = useState<string | null>(null);
+  const [busy, setBusy] = useState(false);
+  const [feedback, setFeedback] = useState<Feedback | null>(null);
 
-  const loadUsers = async () => {
-    const res = await apiRequest<{ users: UserProfile[] }>('/users');
-    setUsers(res.users);
-  };
-
-  useEffect(() => {
-    loadUsers();
-  }, []);
-
-  const handleCreateUser = async (e: React.FormEvent) => {
-    e.preventDefault();
-    setError(null);
+  const run = async (action: () => Promise<unknown>, done: string) => {
+    setBusy(true);
+    setFeedback(null);
     try {
-      await apiRequest('/users', {
-        method: 'POST',
-        body: JSON.stringify({ fullName, email, password, role, branchId }),
-      });
-      setShowCreate(false);
-      setFullName('');
-      setEmail('');
-      setPassword('');
-      setFeedback(`Created user ${email} with role ${role}.`);
-      await loadUsers();
+      await action();
+      setFeedback({ type: 'ok', text: done });
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Unable to create user.');
+      setFeedback({ type: 'err', text: errorMessage(err) });
+    } finally {
+      setBusy(false);
+      users.reload();
     }
   };
 
-  const handleUpdateUser = async (
-    target: UserProfile,
-    patch: Partial<{ role: UserRole; isActive: boolean; twoFactorRequired: boolean }>
-  ) => {
-    setError(null);
-    try {
-      await apiRequest(`/users/${target.id}`, {
-        method: 'PATCH',
-        body: JSON.stringify(patch),
-      });
-      setFeedback(`Updated access controls for ${target.fullName}.`);
-      await loadUsers();
-    } catch (err) {
-      setError(err instanceof Error ? err.message : 'Update failed.');
+  const resetTwoFactor = (target: UserProfile) => {
+    if (window.confirm(`Reset two-factor authentication for ${target.full_name}? They will be signed out.`)) {
+      void run(() => usersApi.resetTwoFactor(target.id), `${target.full_name} must set up 2FA again at next sign-in.`);
     }
   };
 
@@ -66,204 +47,131 @@ export const UserManagementView: React.FC<{
     <div className="space-y-6">
       <div className="flex flex-wrap items-center justify-between gap-4">
         <div>
-          <h1 className="text-2xl font-semibold text-slate-900 dark:text-slate-100">
-            Role-Based User Management
-          </h1>
+          <h1 className="text-2xl font-semibold text-slate-900 dark:text-slate-100">User Management</h1>
           <p className="text-xs text-slate-500 dark:text-slate-400 mt-1">
-            Assign the 5 operational roles, enforce 2FA policies, and control staff account status
+            Changing a role or suspending an account signs that person out everywhere
           </p>
         </div>
-
-        <button
-          type="button"
-          onClick={() => setShowCreate(true)}
-          className="inline-flex items-center gap-1.5 px-4 py-2 rounded-lg bg-teal-700 hover:bg-teal-800 text-white text-xs font-medium whitespace-nowrap shrink-0"
-        >
-          <UserPlus className="h-3.5 w-3.5" />
-          Provision Staff User
-        </button>
+        <div className="flex items-center gap-3">
+          <TextInput
+            type="search"
+            aria-label="Search users"
+            value={search}
+            onChange={(e) => setSearch(e.target.value)}
+            placeholder="Search name or email..."
+            className="!w-56"
+          />
+          <Button onClick={() => setShowCreate(true)}>
+            <UserPlus className="h-3.5 w-3.5" />
+            Create Staff User
+          </Button>
+        </div>
       </div>
 
-      {error && (
-        <div className="rounded-lg border border-red-200 bg-red-50 text-red-700 text-xs px-4 py-3">
-          {error}
-        </div>
-      )}
-      {feedback && (
-        <div className="rounded-lg border border-emerald-200 dark:border-emerald-900 bg-emerald-50 dark:bg-emerald-950/30 text-emerald-800 dark:text-emerald-300 text-xs px-4 py-3">
-          {feedback}
-        </div>
-      )}
+      {feedback && <Notice type={feedback.type}>{feedback.text}</Notice>}
 
-      <div className="rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 overflow-hidden">
-        <div className="overflow-x-auto">
-          <table className="w-full text-left border-collapse text-sm">
-            <thead>
-              <tr className="border-b border-slate-200 dark:border-slate-800 text-xs text-slate-500 dark:text-slate-400">
-                <th className="py-3 px-4 font-medium">Staff Member</th>
-                <th className="py-3 px-4 font-medium">Assigned Role (RBAC)</th>
-                <th className="py-3 px-4 font-medium">Branch</th>
-                <th className="py-3 px-4 font-medium">2FA Status</th>
-                <th className="py-3 px-4 font-medium">Account Status</th>
-              </tr>
-            </thead>
-            <tbody className="divide-y divide-slate-100 dark:divide-slate-800">
-              {users.map((u) => (
-                <tr key={u.id} className="hover:bg-slate-50 dark:hover:bg-slate-800/50">
-                  <td className="py-3 px-4">
-                    <div className="font-medium text-slate-900 dark:text-slate-100">
-                      {u.fullName}
-                    </div>
-                    <div className="text-xs font-mono text-slate-500">{u.email}</div>
-                  </td>
-                  <td className="py-3 px-4">
-                    <select
+      <Panel>
+        <DataTable
+          list={users}
+          empty="No users found."
+          columns={[
+            { label: 'User' },
+            { label: 'Role' },
+            { label: 'Branch' },
+            { label: 'Two-Factor' },
+            { label: 'Account Status' },
+          ]}
+          row={(u) => {
+            const isSelf = u.id === currentUser.id;
+            return (
+              <tr key={u.id} className="hover:bg-slate-50 dark:hover:bg-slate-800/50">
+                <td className="py-3 px-4">
+                  <div className="font-medium text-slate-900 dark:text-slate-100">{u.full_name}</div>
+                  <div className="text-xs font-mono text-slate-500">{u.email}</div>
+                </td>
+                <td className="py-3 px-4 text-xs">
+                  {isStaff(u) ? (
+                    <Select
+                      aria-label={`Role of ${u.full_name}`}
                       value={u.role}
-                      disabled={u.id === currentUser.id}
+                      disabled={isSelf || busy}
                       onChange={(e) =>
-                        handleUpdateUser(u, { role: e.target.value as UserRole })
+                        run(
+                          () => usersApi.update(u.id, { role: e.target.value as StaffRole }),
+                          `${u.full_name} is now ${e.target.value}.`
+                        )
                       }
-                      className="px-2.5 py-1.5 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-950 text-xs"
+                      className="!w-52 !text-xs"
                     >
-                      {ALL_ROLES.map((r) => (
-                        <option key={r} value={r}>
-                          {r}
-                        </option>
+                      {STAFF_ROLES.map((r) => (
+                        <option key={r}>{r}</option>
                       ))}
-                    </select>
-                  </td>
-                  <td className="py-3 px-4 text-xs text-slate-600 dark:text-slate-300">
-                    {u.branchName || 'Unassigned'}
-                  </td>
-                  <td className="py-3 px-4 text-xs">
-                    <span
-                      className={
-                        u.twoFactorEnabled
-                          ? 'text-emerald-700 dark:text-emerald-400 font-medium'
-                          : 'text-amber-600 font-medium'
-                      }
-                    >
-                      {u.twoFactorEnabled ? 'TOTP Active' : 'Pending Enrollment'}
-                    </span>
-                  </td>
-                  <td className="py-3 px-4 text-xs">
+                    </Select>
+                  ) : (
+                    u.role
+                  )}
+                </td>
+                <td className="py-3 px-4 text-xs text-slate-600 dark:text-slate-300">{u.branch_name || 'Unassigned'}</td>
+                <td className="py-3 px-4 text-xs">
+                  <div
+                    className={`font-medium ${
+                      u.two_factor_enabled
+                        ? 'text-emerald-700 dark:text-emerald-400'
+                        : u.two_factor_required
+                          ? 'text-amber-600'
+                          : 'text-slate-500'
+                    }`}
+                  >
+                    {u.two_factor_enabled ? 'Active' : u.two_factor_required ? 'Pending setup' : 'Optional'}
+                  </div>
+                  {u.two_factor_enabled && !isSelf && (
                     <button
                       type="button"
-                      disabled={u.id === currentUser.id}
-                      onClick={() => handleUpdateUser(u, { isActive: !u.isActive })}
-                      className={`px-3 py-1 rounded border text-xs font-medium disabled:opacity-50 whitespace-nowrap ${
-                        u.isActive
-                          ? 'border-emerald-200 text-emerald-700 dark:border-emerald-900 dark:text-emerald-400'
-                          : 'border-red-200 text-red-600 dark:border-red-900'
-                      }`}
+                      disabled={busy}
+                      onClick={() => resetTwoFactor(u)}
+                      className="text-slate-500 underline hover:text-red-600"
                     >
-                      {u.isActive ? 'Active' : 'Suspended'}
+                      Reset
                     </button>
-                  </td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        </div>
-      </div>
+                  )}
+                </td>
+                <td className="py-3 px-4 text-xs">
+                  <button
+                    type="button"
+                    disabled={isSelf || busy}
+                    title={u.is_active ? 'Suspend account' : 'Reactivate account'}
+                    onClick={() =>
+                      run(
+                        () => usersApi.update(u.id, { is_active: !u.is_active }),
+                        `${u.full_name} is now ${u.is_active ? 'suspended' : 'active'}.`
+                      )
+                    }
+                    className={`px-3 py-1 rounded border text-xs font-medium disabled:opacity-50 whitespace-nowrap ${
+                      u.is_active
+                        ? 'border-emerald-200 text-emerald-700 dark:border-emerald-900 dark:text-emerald-400'
+                        : 'border-red-200 text-red-600 dark:border-red-900'
+                    }`}
+                  >
+                    {u.is_active ? 'Active' : 'Suspended'}
+                  </button>
+                </td>
+              </tr>
+            );
+          }}
+        />
+      </Panel>
 
       {showCreate && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/60 p-4">
-          <div className="w-full max-w-md bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl p-6">
-            <div className="flex items-center justify-between pb-3 border-b border-slate-200 dark:border-slate-800">
-              <h3 className="text-base font-semibold text-slate-900 dark:text-slate-100">
-                Provision Staff Account
-              </h3>
-              <button
-                type="button"
-                onClick={() => setShowCreate(false)}
-                className="p-1.5 rounded hover:bg-slate-100 dark:hover:bg-slate-800"
-              >
-                <X className="h-4 w-4" />
-              </button>
-            </div>
-
-            <form onSubmit={handleCreateUser} className="mt-4 space-y-3.5 text-sm">
-              <div>
-                <label className="block text-xs font-medium mb-1">Full Name</label>
-                <input
-                  required
-                  value={fullName}
-                  onChange={(e) => setFullName(e.target.value)}
-                  className="w-full px-3 py-2 rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950"
-                />
-              </div>
-              <div>
-                <label className="block text-xs font-medium mb-1">Work Email</label>
-                <input
-                  type="email"
-                  required
-                  value={email}
-                  onChange={(e) => setEmail(e.target.value)}
-                  className="w-full px-3 py-2 rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950"
-                />
-              </div>
-              <div>
-                <label className="block text-xs font-medium mb-1">Initial Password (8+ chars)</label>
-                <input
-                  type="password"
-                  required
-                  minLength={8}
-                  value={password}
-                  onChange={(e) => setPassword(e.target.value)}
-                  className="w-full px-3 py-2 rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950"
-                />
-              </div>
-              <div className="grid grid-cols-2 gap-3">
-                <div>
-                  <label className="block text-xs font-medium mb-1">Assigned Role</label>
-                  <select
-                    value={role}
-                    onChange={(e) => setRole(e.target.value as UserRole)}
-                    className="w-full px-3 py-2 rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 text-xs"
-                  >
-                    {ALL_ROLES.map((r) => (
-                      <option key={r} value={r}>
-                        {r}
-                      </option>
-                    ))}
-                  </select>
-                </div>
-                <div>
-                  <label className="block text-xs font-medium mb-1">Branch</label>
-                  <select
-                    value={branchId}
-                    onChange={(e) => setBranchId(Number(e.target.value))}
-                    className="w-full px-3 py-2 rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 text-xs"
-                  >
-                    {branches.map((b) => (
-                      <option key={b.id} value={b.id}>
-                        {b.name}
-                      </option>
-                    ))}
-                  </select>
-                </div>
-              </div>
-
-              <div className="flex justify-end gap-2 pt-2">
-                <button
-                  type="button"
-                  onClick={() => setShowCreate(false)}
-                  className="px-4 py-2 rounded-lg border border-slate-200 dark:border-slate-700 text-xs font-medium"
-                >
-                  Cancel
-                </button>
-                <button
-                  type="submit"
-                  className="px-4 py-2 rounded-lg bg-teal-700 hover:bg-teal-800 text-white text-xs font-medium"
-                >
-                  Create User
-                </button>
-              </div>
-            </form>
-          </div>
-        </div>
+        <StaffUserForm
+          branches={branches}
+          onClose={() => setShowCreate(false)}
+          onCreated={(created) => {
+            setShowCreate(false);
+            setFeedback({ type: 'ok', text: `Created ${created.email} as ${created.role}.` });
+            users.reload();
+          }}
+        />
       )}
     </div>
   );
-};
+}

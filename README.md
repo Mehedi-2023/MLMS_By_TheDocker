@@ -2,13 +2,12 @@
 
 Microfinance loan management: members, loan applications, disbursement, repayments, accounting and audit logs.
 
-> **Not production-ready.** The frontend still uses the temporary Express API while the Django API is completed. Do not put real member data in either backend yet.
+> **Not production-ready yet.** Deployment, backups and monitoring are still to be set up. Do not store real member data until they are.
 
 | Folder | Purpose |
 |---|---|
-| `backend/` | Django REST API on MySQL (the target backend) |
+| `backend/` | Django REST API on MySQL |
 | `frontend/` | React + Vite app, organised by feature in `src/features/` |
-| `legacy/express/` | Temporary Express + SQLite API, removed once the frontend uses Django |
 
 ## Requirements
 
@@ -66,11 +65,29 @@ Set `DJANGO_SETTINGS_MODULE=config.settings.production` in the process environme
 
 ## Frontend
 
-In two terminals:
+With the Django server running on port 8000:
 
 ```bash
-cd legacy/express && npm install && npm run dev   # API on http://localhost:3000
-cd frontend && npm install && npm run dev         # app on http://localhost:5173
+cd frontend
+npm install
+npm run dev      # http://localhost:5173
 ```
 
-`legacy/express/.env.example` lists the optional Express settings. `npm run build` in `frontend/` type-checks and builds.
+The dev server forwards `/api` to `http://127.0.0.1:8000`; set `VITE_API_PROXY_TARGET` to use another address.
+`npm run build` type-checks and builds into `frontend/dist/`. In production, serve the app and `/api` from the same domain.
+
+| Folder in `frontend/src/` | Contents |
+|---|---|
+| `app/` | App shell, staff workspace and navigation |
+| `features/` | One folder per feature: its screens and its API calls (`api.ts`) |
+| `components/` | Shared form, table, dialog and message components |
+| `lib/` | API client, paged lists, formatting, role checks |
+| `types/` | Shapes returned by the API |
+
+### First sign-in
+
+1. Create the first Administrator with `python manage.py createsuperuser`.
+2. Sign in on the website. Staff must set up an authenticator app before the workspace opens.
+3. Create the other staff accounts under **User Management**. The public **Register** form creates borrowers only.
+
+Sign-in is kept in memory, so reloading the page signs you out.

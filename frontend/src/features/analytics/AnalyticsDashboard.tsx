@@ -1,32 +1,35 @@
-import React, { useState } from 'react';
+import { useState } from 'react';
 import { RefreshCw } from 'lucide-react';
-import type { AnalyticsDashboardData, UserProfile } from '@/types';
+import { can } from '@/lib/access';
+import { formatCode, formatMoney } from '@/lib/format';
+import type { PortfolioAnalytics, UserProfile } from '@/types';
 
 interface AnalyticsDashboardProps {
-  data: AnalyticsDashboardData | null;
+  data: PortfolioAnalytics | null;
   loading: boolean;
-  sseConnected: boolean;
+  live: boolean;
   user: UserProfile;
   onRefresh: () => void;
   onNavigate: (view: 'field-collection' | 'loans' | 'reports') => void;
 }
 
-function fmtCurrency(val: number): string {
-  return new Intl.NumberFormat('en-US', {
-    style: 'currency',
-    currency: 'USD',
-    maximumFractionDigits: 2,
-  }).format(val || 0);
+function weekLabel(date: string): string {
+  // Dates arrive without a time; read them as UTC so the day cannot shift.
+  return new Date(`${date}T00:00:00Z`).toLocaleDateString('en-US', {
+    month: 'short',
+    day: 'numeric',
+    timeZone: 'UTC',
+  });
 }
 
-export const AnalyticsDashboard: React.FC<AnalyticsDashboardProps> = ({
+export function AnalyticsDashboard({
   data,
   loading,
-  sseConnected,
+  live,
   user,
   onRefresh,
   onNavigate,
-}) => {
+}: AnalyticsDashboardProps) {
   const [hoveredIdx, setHoveredIdx] = useState<number | null>(null);
 
   if (!data && loading) {
@@ -62,7 +65,13 @@ export const AnalyticsDashboard: React.FC<AnalyticsDashboardProps> = ({
     );
   }
 
-  const { kpis, branchBreakdown, repaymentByChannel, weeklyTrend, recentRepayments } = data;
+  const { kpis, branch_breakdown, repayment_by_channel, recent_repayments } = data;
+  // Numbers only size the bars and format figures; balances are always calculated by the server.
+  const weeklyTrend = data.weekly_trend.map((week) => ({
+    label: weekLabel(week.week_ending),
+    disbursed: Number(week.disbursed),
+    collected: Number(week.collected),
+  }));
   const maxTrendValue = Math.max(
     1000,
     ...weeklyTrend.map((w) => Math.max(w.disbursed, w.collected))
@@ -77,14 +86,14 @@ export const AnalyticsDashboard: React.FC<AnalyticsDashboardProps> = ({
             Real-Time Portfolio Analytics
           </h1>
           <p className="text-xs text-slate-500 dark:text-slate-400 mt-1">
-            Role: {user.role} · {user.branchName || 'All Branches'} ·{' '}
-            {sseConnected ? 'Live Event Stream Connected' : 'Manual Sync Mode'} · Updated{' '}
-            {new Date(data.generatedAt).toLocaleTimeString()}
+            Role: {user.role} · {user.branch_name || 'All Branches'} ·{' '}
+            {live ? 'Live updates on' : 'Live updates paused'} · Updated{' '}
+            {new Date(data.generated_at).toLocaleTimeString()}
           </p>
         </div>
 
         <div className="flex items-center gap-2.5">
-          {['Field Officer', 'Cashier / Collection Staff', 'Administrator'].includes(user.role) && (
+          {can(user, 'repayments.create') && (
             <button
               type="button"
               onClick={() => onNavigate('field-collection')}
@@ -111,10 +120,10 @@ export const AnalyticsDashboard: React.FC<AnalyticsDashboardProps> = ({
             Active Outstanding Portfolio
           </div>
           <div className="mt-2 text-2xl font-semibold font-mono tabular-nums text-slate-900 dark:text-slate-100">
-            {fmtCurrency(kpis.activeOutstandingPortfolio)}
+            {formatMoney(kpis.active_outstanding)}
           </div>
           <div className="mt-2 text-xs text-slate-500 dark:text-slate-400 tabular-nums">
-            {kpis.activeLoans} active loans · {fmtCurrency(kpis.totalDisbursedPrincipal)} disbursed
+            {kpis.active_loans} active loans · {formatMoney(kpis.total_disbursed_principal)} disbursed
           </div>
         </div>
 
@@ -123,10 +132,10 @@ export const AnalyticsDashboard: React.FC<AnalyticsDashboardProps> = ({
             Total Collected &amp; Recovery Rate
           </div>
           <div className="mt-2 text-2xl font-semibold font-mono tabular-nums text-emerald-700 dark:text-emerald-400">
-            {fmtCurrency(kpis.totalCollected)}
+            {formatMoney(kpis.total_collected)}
           </div>
           <div className="mt-2 text-xs text-slate-500 dark:text-slate-400 tabular-nums">
-            Recovery ratio: {kpis.collectionRatePct.toFixed(1)}% · Nominal
+            Recovery ratio: {Number(kpis.collection_rate_pct).toFixed(1)}%
           </div>
         </div>
 
@@ -136,15 +145,15 @@ export const AnalyticsDashboard: React.FC<AnalyticsDashboardProps> = ({
           </div>
           <div
             className={`mt-2 text-2xl font-semibold font-mono tabular-nums ${
-              kpis.parRatioPct > 10
+              Number(kpis.par_ratio_pct) > 10
                 ? 'text-red-600 dark:text-red-400'
                 : 'text-amber-600 dark:text-amber-400'
             }`}
           >
-            {kpis.parRatioPct.toFixed(2)}%
+            {kpis.par_ratio_pct}%
           </div>
           <div className="mt-2 text-xs text-slate-500 dark:text-slate-400 tabular-nums">
-            {kpis.overdueLoans} overdue accounts · {fmtCurrency(kpis.parAmount)} exposure
+            {kpis.overdue_loans} overdue accounts · {formatMoney(kpis.par_amount)} exposure
           </div>
         </div>
 
@@ -153,10 +162,10 @@ export const AnalyticsDashboard: React.FC<AnalyticsDashboardProps> = ({
             Net Interest &amp; Fee Income
           </div>
           <div className="mt-2 text-2xl font-semibold font-mono tabular-nums text-slate-900 dark:text-slate-100">
-            {fmtCurrency(kpis.interestIncome + kpis.feeIncome)}
+            {formatMoney(Number(kpis.interest_income) + Number(kpis.fee_income))}
           </div>
           <div className="mt-2 text-xs text-slate-500 dark:text-slate-400 tabular-nums">
-            {kpis.pendingApplications} pending review · {kpis.readyForDisbursement} ready payout
+            {kpis.pending_applications} pending review · {kpis.ready_for_disbursement} ready payout
           </div>
         </div>
       </div>
@@ -199,7 +208,7 @@ export const AnalyticsDashboard: React.FC<AnalyticsDashboardProps> = ({
                   >
                     {hoveredIdx === idx && (
                       <div className="absolute -top-2 z-20 px-2.5 py-1.5 rounded-lg bg-slate-900 dark:bg-slate-100 text-white dark:text-slate-900 text-[11px] font-mono tabular-nums whitespace-nowrap shadow-sm">
-                        D: {fmtCurrency(point.disbursed)} · C: {fmtCurrency(point.collected)}
+                        D: {formatMoney(point.disbursed)} · C: {formatMoney(point.collected)}
                       </div>
                     )}
                     <div className="flex items-end gap-1.5 w-full justify-center h-40">
@@ -233,22 +242,22 @@ export const AnalyticsDashboard: React.FC<AnalyticsDashboardProps> = ({
             </p>
 
             <div className="mt-5 space-y-4">
-              {repaymentByChannel.length === 0 ? (
+              {repayment_by_channel.length === 0 ? (
                 <p className="text-xs text-slate-500">No repayments recorded yet.</p>
               ) : (
-                repaymentByChannel.map((ch) => {
+                repayment_by_channel.map((ch) => {
                   const share =
-                    kpis.totalCollected > 0
-                      ? Math.min(100, Math.round((ch.total / kpis.totalCollected) * 100))
+                    Number(kpis.total_collected) > 0
+                      ? Math.min(100, Math.round((Number(ch.total) / Number(kpis.total_collected)) * 100))
                       : 0;
                   return (
-                    <div key={ch.channel}>
+                    <div key={ch.payment_channel}>
                       <div className="flex items-center justify-between text-xs mb-1">
                         <span className="font-medium text-slate-800 dark:text-slate-200">
-                          {ch.channel.replace(/_/g, ' ')}
+                          {formatCode(ch.payment_channel)}
                         </span>
                         <span className="font-mono tabular-nums text-slate-600 dark:text-slate-300">
-                          {fmtCurrency(ch.total)} ({ch.count})
+                          {formatMoney(ch.total)} ({ch.count})
                         </span>
                       </div>
                       <div className="h-2 w-full rounded-full bg-slate-100 dark:bg-slate-800 overflow-hidden">
@@ -266,7 +275,7 @@ export const AnalyticsDashboard: React.FC<AnalyticsDashboardProps> = ({
 
           <div className="mt-6 pt-4 border-t border-slate-100 dark:border-slate-800 flex items-center justify-between text-xs">
             <span className="text-slate-500 dark:text-slate-400">
-              {kpis.totalMembers} Members · {fmtCurrency(kpis.totalSavings)} Savings
+              {kpis.total_members} Members · {formatMoney(kpis.total_savings)} Savings
             </span>
             <button
               type="button"
@@ -299,7 +308,7 @@ export const AnalyticsDashboard: React.FC<AnalyticsDashboardProps> = ({
                 </tr>
               </thead>
               <tbody className="divide-y divide-slate-100 dark:divide-slate-800">
-                {branchBreakdown.map((b) => (
+                {branch_breakdown.map((b) => (
                   <tr key={b.id} className="hover:bg-slate-50 dark:hover:bg-slate-800/50">
                     <td className="py-3 px-4">
                       <div className="font-medium text-slate-900 dark:text-slate-100">{b.name}</div>
@@ -311,13 +320,13 @@ export const AnalyticsDashboard: React.FC<AnalyticsDashboardProps> = ({
                       {b.member_count}
                     </td>
                     <td className="py-3 px-4 text-right font-mono tabular-nums text-slate-900 dark:text-slate-100">
-                      {fmtCurrency(b.outstanding_portfolio)}
+                      {formatMoney(b.outstanding_portfolio)}
                     </td>
                     <td className="py-3 px-4 text-right font-mono tabular-nums text-emerald-700 dark:text-emerald-400">
-                      {fmtCurrency(b.collected_total)}
+                      {formatMoney(b.collected_total)}
                     </td>
                     <td className="py-3 px-4 text-right font-mono tabular-nums text-slate-700 dark:text-slate-300">
-                      {fmtCurrency(b.cash_drawer_balance)}
+                      {formatMoney(b.cash_drawer_balance)}
                     </td>
                   </tr>
                 ))}
@@ -340,22 +349,22 @@ export const AnalyticsDashboard: React.FC<AnalyticsDashboardProps> = ({
             </button>
           </div>
           <div className="divide-y divide-slate-100 dark:divide-slate-800">
-            {recentRepayments.length === 0 ? (
+            {recent_repayments.length === 0 ? (
               <div className="p-6 text-xs text-slate-500">No repayments recorded yet.</div>
             ) : (
-              recentRepayments.map((r) => (
+              recent_repayments.map((r) => (
                 <div key={r.receipt_number} className="px-5 py-3 flex items-center justify-between gap-3">
                   <div className="min-w-0">
                     <div className="text-sm font-medium text-slate-900 dark:text-slate-100 truncate">
                       {r.member_name}
                     </div>
                     <div className="text-xs text-slate-500 dark:text-slate-400 truncate">
-                      {r.receipt_number} · {r.loan_number} · {r.payment_channel.replace(/_/g, ' ')}
+                      {r.receipt_number} · {r.loan_number} · {formatCode(r.payment_channel)}
                     </div>
                   </div>
                   <div className="text-right shrink-0">
                     <div className="text-sm font-mono font-medium tabular-nums text-emerald-700 dark:text-emerald-400">
-                      +{fmtCurrency(r.amount)}
+                      +{formatMoney(r.amount)}
                     </div>
                     <div className="text-[11px] font-mono text-slate-400">
                       {new Date(r.collected_at).toLocaleDateString()}
@@ -369,4 +378,4 @@ export const AnalyticsDashboard: React.FC<AnalyticsDashboardProps> = ({
       </div>
     </div>
   );
-};
+}

@@ -31,6 +31,17 @@ def test_staff_only_reach_their_own_branch(world):
     assert outsider.post(f"/api/v1/loans/{ready.pk}/disburse/").status_code == 404
 
 
+def test_loans_filter_by_several_statuses(world):
+    active, ready = make_active_loan(world), make_ready_loan(world, "2000")
+    client = client_for(world.field)
+
+    def numbers(query):
+        return {row["loan_number"] for row in client.get(f"/api/v1/loans/?{query}").data["results"]}
+
+    assert numbers("status__in=ACTIVE,OVERDUE") == {active.loan_number}
+    assert numbers("status__in=ACTIVE,READY_FOR_DISBURSEMENT") == {active.loan_number, ready.loan_number}
+
+
 @pytest.mark.parametrize(
     "who, method, path, body",
     [
