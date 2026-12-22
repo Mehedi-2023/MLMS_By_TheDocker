@@ -26,14 +26,14 @@ GRANT ALL PRIVILEGES ON meridian_mlms.* TO 'mlms_app'@'localhost';
 GRANT ALL PRIVILEGES ON test_meridian_mlms.* TO 'mlms_app'@'localhost';
 ```
 
-Django migrations create the tables. Do not import `backend/sql/mysql_schema.sql`; it is out of date.
+Django migrations create the tables.
 
 ## Backend
 
 ```bash
 python3 -m venv venv
 source venv/bin/activate
-pip install -r backend/requirements.txt
+pip install -r backend/requirements/development.txt
 cp -n backend/.env.example backend/.env   # then set DB_USER, DB_PASSWORD, SECRET_KEY, DATA_ENCRYPTION_KEY
 cd backend
 python manage.py migrate
@@ -43,7 +43,7 @@ python manage.py runserver                # http://localhost:8000/api/docs/
 
 Keep `DATA_ENCRYPTION_KEY` safe and unchanged: encrypted member data cannot be read without it.
 
-Tests: `python -m pytest tests` from `backend/`.
+Tests: `python -m pytest` from `backend/`. They use a separate `test_meridian_mlms` MySQL database.
 
 ## Frontend
 

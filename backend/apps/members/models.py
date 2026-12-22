@@ -1,4 +1,5 @@
 from django.db import models
+
 from common.models import TimeStampedModel
 from common.utilities import decrypt_pii, encrypt_pii
 

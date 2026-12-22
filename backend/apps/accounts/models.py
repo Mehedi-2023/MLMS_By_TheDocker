@@ -1,6 +1,7 @@
+import pyotp
 from django.contrib.auth.models import AbstractBaseUser, BaseUserManager, PermissionsMixin
 from django.db import models
-import pyotp
+
 from common.utilities import decrypt_pii, encrypt_pii
 
 

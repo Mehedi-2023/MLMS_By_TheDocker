@@ -1,11 +1,12 @@
 import base64
 import hashlib
-import os
+
 from cryptography.fernet import Fernet
+from django.conf import settings
 
 
 def _get_fernet() -> Fernet:
-    raw = os.getenv("DATA_ENCRYPTION_KEY", "dev-override-with-32-byte-secret").encode("utf-8")
+    raw = settings.DATA_ENCRYPTION_KEY.encode("utf-8")
     digest = hashlib.sha256(raw).digest()
     return Fernet(base64.urlsafe_b64encode(digest))
 

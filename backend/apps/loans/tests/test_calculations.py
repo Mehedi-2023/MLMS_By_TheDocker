@@ -1,4 +1,5 @@
 from decimal import Decimal
+
 from apps.loans.calculations import calculate_flat_loan_quote
 
 
