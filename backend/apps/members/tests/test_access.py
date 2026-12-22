@@ -1,0 +1,72 @@
+from decimal import Decimal
+
+import pytest
+
+from apps.audit_logs.models import AuditLog
+from conftest import client_for, make_active_loan, make_ready_loan
+
+
+def test_members_are_masked_and_pii_access_is_audited(world):
+    url = f"/api/v1/members/{world.member.pk}/"
+    data = client_for(world.officer).get(url).data
+    assert data["national_id_masked"].endswith("5678") and "national_id" not in data
+    assert "NID-12345678" not in str(data)
+    assert client_for(world.officer).get(url + "pii/").data["national_id"] == "NID-12345678"
+    assert AuditLog.objects.filter(action="MEMBER_PII_VIEWED", actor=world.officer).count() == 1
+    assert client_for(world.cashier).get(url + "pii/").status_code == 403
+
+
+def test_staff_only_reach_their_own_branch(world):
+    loan = make_active_loan(world)
+    outsider = client_for(world.outsider)
+    for path in ("members", "loans", "loan-applications", "repayments", "accounting/ledger"):
+        assert outsider.get(f"/api/v1/{path}/").data["count"] == 0, path
+    assert outsider.get(f"/api/v1/members/{world.member.pk}/").status_code == 404
+    pay = outsider.post("/api/v1/repayments/", {"loan": loan.pk, "amount": "10"})
+    save = outsider.post("/api/v1/savings/", {"member": world.member.pk, "amount": "10"})
+    assert (pay.status_code, save.status_code) == (403, 403)
+    assert outsider.get("/api/v1/reports/analytics/").data["kpis"]["active_loans"] == 0
+    assert [b["code"] for b in outsider.get("/api/v1/organization/").data["results"]] == ["OTHER"]
+    ready = make_ready_loan(world, "2000")
+    assert outsider.post(f"/api/v1/loans/{ready.pk}/disburse/").status_code == 404
+
+
+@pytest.mark.parametrize(
+    "who, method, path, body",
+    [
+        ("field", "post", "loans/{loan}/disburse/", {}),
+        ("officer", "post", "loans/{loan}/disburse/", {}),
+        ("officer", "post", "repayments/", {"loan": 1, "amount": "1"}),
+        ("cashier", "post", "loan-applications/", {}),
+        ("cashier", "post", "members/", {}),
+        ("officer", "post", "savings/", {}),
+        ("field", "post", "cash/", {}),
+        ("cashier", "post", "cash/adjustments/", {}),
+        ("cashier", "patch", "organization/{branch}/", {"name": "x"}),
+        ("officer", "post", "loan-products/", {}),
+        ("cashier", "get", "audit-logs/", None),
+        ("approver", "get", "audit-logs/verify/", None),
+        ("field", "get", "accounting/statements/", None),
+        ("cashier", "post", "notifications/scan-overdue/", {}),
+        ("officer", "get", "auth/users/", None),
+    ],
+)
+def test_role_matrix(world, who, method, path, body):
+    loan = make_ready_loan(world)
+    url = "/api/v1/" + path.format(loan=loan.pk, branch=world.main.pk)
+    assert getattr(client_for(getattr(world, who)), method)(url, body, format="json").status_code == 403
+
+
+def test_member_creation_and_branch_cash_is_read_only(world):
+    payload = {
+        "full_name": "New", "email": "n@example.com", "occupation": "Baker", "monthly_income": "100",
+        "branch": world.main.pk, "national_id": "12345", "phone": "555", "address": "Road", "savings_balance": "999",
+    }
+    client = client_for(world.field)
+    created = client.post("/api/v1/members/", payload, format="json")
+    assert created.status_code == 201, created.data
+    assert created.data["savings_balance"] == "0.00" and created.data["member_code"].startswith("MEM-")
+    assert client.post("/api/v1/members/", {**payload, "branch": world.other.pk}).status_code == 403
+    client_for(world.admin).patch(f"/api/v1/organization/{world.main.pk}/", {"cash_drawer_balance": "1"})
+    world.main.refresh_from_db()
+    assert world.main.cash_drawer_balance == Decimal("200000")

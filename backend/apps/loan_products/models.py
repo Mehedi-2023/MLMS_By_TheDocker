@@ -1,3 +1,5 @@
+from decimal import Decimal
+
 from django.db import models
 
 from common.models import TimeStampedModel
@@ -11,6 +13,6 @@ class LoanProduct(TimeStampedModel):
     term_weeks = models.PositiveIntegerField()
     min_amount = models.DecimalField(max_digits=14, decimal_places=2)
     max_amount = models.DecimalField(max_digits=14, decimal_places=2)
-    processing_fee_pct = models.DecimalField(max_digits=5, decimal_places=2, default=1.50)
+    processing_fee_pct = models.DecimalField(max_digits=5, decimal_places=2, default=Decimal("1.50"))
     grace_days = models.PositiveIntegerField(default=3)
     is_active = models.BooleanField(default=True)

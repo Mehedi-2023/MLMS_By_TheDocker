@@ -1,27 +1,30 @@
-from django.db.models import Sum
+from drf_spectacular.utils import extend_schema
+from rest_framework import generics
 from rest_framework.response import Response
 from rest_framework.views import APIView
 
-from apps.loans.models import Loan
-from apps.organization.models import Branch
+from common.permissions import ADMIN, APPROVER, CASHIER, LOAN_OFFICER, HasRolePermission
+from common.scoping import BranchScopedMixin
 
 from .models import LedgerEntry
+from .selectors import financial_statements
+from .serializers import FinancialStatementsSerializer, LedgerEntrySerializer
+
+FINANCE_ROLES = (ADMIN, APPROVER, LOAN_OFFICER, CASHIER)
 
 
 class FinancialStatementsView(APIView):
+    permission_classes = [HasRolePermission]
+    allowed_roles = FINANCE_ROLES
+
+    @extend_schema(responses=FinancialStatementsSerializer)
     def get(self, request):
-        interest = LedgerEntry.objects.filter(account_type="INTEREST_INCOME").aggregate(s=Sum("amount"))["s"] or 0
-        fees = LedgerEntry.objects.filter(account_type="FEE_INCOME").aggregate(s=Sum("amount"))["s"] or 0
-        cash = Branch.objects.aggregate(s=Sum("cash_drawer_balance"))["s"] or 0
-        receivable = Loan.objects.filter(status__in=["ACTIVE", "OVERDUE"]).aggregate(s=Sum("outstanding_balance"))["s"] or 0
-        return Response({
-            "income_statement": {
-                "interest_income": str(interest),
-                "fee_income": str(fees),
-                "total_revenue": str(interest + fees),
-            },
-            "balance_sheet": {
-                "branch_cash": str(cash),
-                "loan_receivables": str(receivable),
-            },
-        })
+        return Response(FinancialStatementsSerializer(financial_statements(request.user)).data)
+
+
+class LedgerEntryListView(BranchScopedMixin, generics.ListAPIView):
+    queryset = LedgerEntry.objects.select_related("branch", "created_by").order_by("-id")
+    serializer_class = LedgerEntrySerializer
+    permission_classes = [HasRolePermission]
+    allowed_roles = FINANCE_ROLES
+    filterset_fields = ["account_type", "direction", "reference_type", "reference_id", "branch"]

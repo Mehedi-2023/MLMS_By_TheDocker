@@ -41,9 +41,28 @@ python manage.py createsuperuser
 python manage.py runserver                # http://localhost:8000/api/docs/
 ```
 
+For demo branches, products and one user per staff role (development only):
+`python manage.py seed_demo --password <password>`.
+
+Schedule `python manage.py update_overdue_loans` once a day; it marks late installments and loans.
+
 Keep `DATA_ENCRYPTION_KEY` safe and unchanged: encrypted member data cannot be read without it.
 
 Tests: `python -m pytest` from `backend/`. They use a separate `test_meridian_mlms` MySQL database.
+
+### How the API works
+
+- Sign in at `/api/v1/auth/login/` and send the token as `Authorization: Bearer <token>`. Sessions last 12 hours and can be revoked.
+- Staff must set up two-factor authentication before they can use anything but their own account. Public registration creates borrowers only; an Administrator creates staff.
+- Staff see only their own branch. Administrators see every branch.
+- Errors look like `{"error": "...", "code": "..."}`.
+- Money changes only through each app's `services.py`, which posts balanced ledger entries and an audit record in the same transaction. Receipts and savings transactions cannot be edited.
+- Send a unique `Idempotency-Key` header with each repayment so a retry cannot post it twice.
+- Poll `/api/v1/reports/analytics/` with `If-None-Match` for live figures.
+
+### Production settings
+
+Set `DJANGO_SETTINGS_MODULE=config.settings.production` in the process environment and install `requirements/production.txt`. The app refuses to start without strong, different `SECRET_KEY` and `DATA_ENCRYPTION_KEY` values, `ALLOWED_HOSTS` and `DB_PASSWORD`.
 
 ## Frontend
 
