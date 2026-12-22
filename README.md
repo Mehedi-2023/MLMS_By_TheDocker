@@ -8,6 +8,9 @@ Microfinance loan management: members, loan applications, disbursement, repaymen
 |---|---|
 | `backend/` | Django REST API on MySQL |
 | `frontend/` | React + Vite app, organised by feature in `src/features/` |
+| `scripts/` | Project structure check |
+
+**Developers:** work from the `develop` branch and read [CONTRIBUTING.md](CONTRIBUTING.md) first.
 
 ## Requirements
 
